@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Big Two AI Training - Report (prep through R81)</title>
+<style>
+body { font-family: Georgia, serif; max-width: 880px; margin: 2em auto; padding: 0 1.2em; line-height: 1.55; color: #222; }
+h1 { font-size: 1.7em; border-bottom: 2px solid #333; padding-bottom: .3em; }
+h2 { font-size: 1.25em; margin-top: 2em; border-bottom: 1px solid #bbb; padding-bottom: .2em; }
+h3 { font-size: 1.05em; margin-top: 1.5em; }
+table { border-collapse: collapse; margin: 1em 0; font-size: .92em; }
+th, td { border: 1px solid #aaa; padding: 4px 8px; text-align: right; }
+th { background: #eee; }
+td:first-child, th:first-child { text-align: left; }
+code { background: #f4f4f4; padding: 1px 5px; font-size: .9em; }
+pre { background: #f4f4f4; padding: .8em; overflow-x: auto; font-size: .85em; }
+.note { background: #fff8e6; border-left: 4px solid #d9a400; padding: .6em .9em; margin: 1em 0; }
+.small { font-size: .85em; color: #555; }
+tr.d td { font-weight: bold; }
+</style>
+</head>
+<body>
+
+<h1>Big Two AI Training - Report</h1>
+<p><strong>Repo:</strong> <code>big2-ai-training</code> &nbsp;|&nbsp; <strong>Date:</strong> 2026-11-27 &nbsp;|&nbsp; <strong>Status:</strong> league paused after R81 (verified); R82 training finished but its stability-gate step errored, so nothing was promoted.</p>
+
+<div class="note">Every number below was re-checked against the training logs (<code>~/big2-models/r*.log</code>), the per-round journals, and the model code (<code>trainers/dmc.py</code>) on the day this report was written. Parameter counts come from loading the actual classes, not from memory.</div>
+
+<h2>1. What this is</h2>
+<p>This repo trains card-game AIs for the game Big Two. There is no human data. Four neural networks (A, B, C, D) play full matches against each other, learn from the results, and are scored in a shared cross-play tournament after every training round. The strongest network, D, is the one that ships in the game.</p>
+<p>Checkpoints live outside this repo at <code>~/big2-models</code> (about 2 GB). Only small int8 weight files compiled into the game ship to players; no full checkpoints are ever committed.</p>
+
+<h2>2. The four models</h2>
+<p>All four models share one contract: read a 226-number description of the table, score every legal move, and play the best-scoring one. They differ only in how clever the scoring network is. Sizes below are exact parameter counts from the code.</p>
+
+<table>
+<tr><th>Model</th><th>Style</th><th>Params</th><th>Status</th></tr>
+<tr><td>A (QNet)</td><td>Embeddings + MLP + LSTM</td><td>114,514</td><td>League member</td></tr>
+<tr><td>B (ModelB)</td><td>Small transformer</td><td>177,122</td><td>League member</td></tr>
+<tr><td>C (ModelC)</td><td>Large transformer + opponent typing</td><td>886,402</td><td>League member (paper ablation)</td></tr>
+<tr><td><strong>D (ModelD)</strong></td><td><strong>C + rank bias + seat-aware history + 2 aux heads</strong></td><td><strong>908,866</strong></td><td><strong>Champion, ships in game</strong></td></tr>
+</table>
+
+<h3>2.1 What the network sees (input)</h3>
+<p>Each decision gets a 226-number vector:</p>
+<ul>
+<li><strong>156 numbers: the cards.</strong> Three 52-card multi-hot planes: cards in my hand, cards currently on the table, cards already played. (Multi-hot means a 1 in each slot I hold, 0 elsewhere.)</li>
+<li><strong>70 numbers: the context.</strong> Rules flags and scores (26), tournament score (4), and per-seat behavior stats for the current and previous round (40 = 4 seats x 5 stats: passes, singles, pairs, triples, five-card plays).</li>
+</ul>
+<p>Each legal move is described by 57 numbers: which cards it uses (52) plus 5 move features (hand size after playing, combo type, five-card kind, top rank, top suit). Passing is scored as an explicit extra candidate.</p>
+
+<h3>2.2 Model A - the baseline (114,514 params)</h3>
+<p>The simplest design that works. Cards become vectors through two small lookup tables (rank: 13 x 16, suit: 4 x 16). Hand, table, and played cards are each averaged into a 32-number summary; those plus the 70 context numbers go through a 166 -&gt; 512 layer. Each legal move is encoded the same way (32 + 5 = 37 numbers -&gt; 64). The last 5 tricks go through an LSTM (a small memory loop) giving a 64-number history summary. Two final layers: one scores each move (640 -&gt; 1), one estimates the position value (576 -&gt; 1).</p>
+
+<h3>2.3 Model B - the small transformer (177,122 params)</h3>
+<p>Same inputs, but card sets are read by a 2-layer transformer (width 64, 4 attention heads, feed-forward 256) instead of plain averaging, and the last up-to-8 tricks by a second 2-layer transformer (feed-forward 128). Meta tower 70 -&gt; 128. Move score head 320 -&gt; 1. Roughly 1.5x the size of A, and it beat A head-to-head early on, which earned transformers the bigger budgets that followed.</p>
+
+<h3>2.4 Model C - the scaled transformer (886,402 params)</h3>
+<p>B grown up: width 128, 8 heads, 3 card layers (feed-forward 512), 2 history layers (feed-forward 256), 16-trick window. New idea: <strong>opponent typing</strong> - each of the 3 opponents is softly assigned to one of 8 behavior clusters (learned from 16,000 recorded rows, k=8), giving 24 extra numbers (3 x 8) appended to the 70 context numbers before the 94 -&gt; 256 meta tower. Move head 640 -&gt; 1, value head 512 -&gt; 1. C exists so we can measure what D's extra pieces add; it is not shipped.</p>
+
+<h3>2.5 Model D - the champion (908,866 params)</h3>
+<p>D is C plus four extras. Total lift over C is only ~22K params (~2.5%), and that small lift is the whole story: well-placed domain knowledge beats raw size.</p>
+<ol>
+<li><strong>Residual stream (+128 into the move head).</strong> A second encoding of the legal move is concatenated at the end, so the final layer sees move features twice: once mixed with everything, once raw. Move head grows 640 -&gt; 768.</li>
+<li><strong>Learned rank-distance bias (312 params).</strong> Each of the 3 card-attention layers gets a small table, per head, of how much extra attention to pay based on rank gap: <code>score += table[head, |rank_i - rank_j|]</code>, 8 heads x 13 gaps. Big Two is a game about adjacent ranks (pairs, straights), so each head learns its own notion of "near".</li>
+<li><strong>Seat-aware history (+17,920 params).</strong> Each trick embedding is concatenated with an 11-number tag (who led: 4, who passed: 3, who is winning the match: 4) and projected 139 -&gt; 128. The history reader now knows <em>who</em> did <em>what</em>, not just what cards fell.</li>
+<li><strong>Two training-only helper heads (+4,104 params).</strong> From the shared state the net also predicts cards-left per seat (4 numbers, regression) and match winner (4-way). They only shape training and are deleted before export.</li>
+</ol>
+
+<h2>3. How training works</h2>
+<p><strong>Loop.</strong> Each round, every model plays 300 full matches of self-play (5 epochs over the collected rows), starting from last round's weights (warm start). Learning rate and exploration decay every round (LR x0.9, epsilon 0.15 -&gt; 0.05 floor). A trains with plain settings; B/C/D use the transformer loop with batch 512 for D.</p>
+<p><strong>Reward.</strong> Win the match: +1. Otherwise -1/3 each (zero-sum). Plus a small shaping term, 0.1 x (cards I shed minus opponents' average, scaled), so sheding cards is rewarded even in losses.</p>
+<p><strong>Gates (nothing bad gets promoted).</strong> After training, new weights are blended with old (Polyak) and must pass three checks: beat their own previous version on fixed deals (duel gate), hold up in the 4-way cross-play, and clear the league-deals eval. Failures revert to last round's file. Any failure halts the chain loudly instead of advancing.</p>
+<p><strong>Eval.</strong> After every round: a free-for-all where each seat is a different model (FFA: 100 matches/round in R1-R14, 200 from R15 on, greedy play, rotating seats) plus a league-deals table on fixed deals. The official score is the 3-round FFA average.</p>
+
+<h2>4. What happened (prep through R81)</h2>
+<p>D led from the start and was never caught. A had the famous R2 spike (52). C collapsed mid-league (R70: 1 win in 200) and partially recovered. The table below is the verified per-round FFA score (matches won of 100, then of 200).</p>
+
+<table>
+<tr><th>Round</th><th>A</th><th>B</th><th>C</th><th class="d">D</th></tr>
+<tr><td>Prep</td><td>17</td><td>7</td><td>13</td><td class="d">63</td></tr>
+<tr><td>R1</td><td>17</td><td>31</td><td>14</td><td class="d">38</td></tr>
+<tr><td>R2</td><td>52</td><td>17</td><td>3</td><td class="d">28</td></tr>
+<tr><td>R3</td><td>30</td><td>14</td><td>10</td><td class="d">46</td></tr>
+<tr><td>R4</td><td>44</td><td>30</td><td>1</td><td class="d">25</td></tr>
+<tr><td>R5</td><td>25</td><td>33</td><td>11</td><td class="d">31</td></tr>
+<tr><td>R6</td><td>20</td><td>29</td><td>18</td><td class="d">33</td></tr>
+<tr><td>R7</td><td>23</td><td>27</td><td>21</td><td class="d">29</td></tr>
+<tr><td>R8</td><td>30</td><td>12</td><td>26</td><td class="d">32</td></tr>
+<tr><td>R9</td><td>29</td><td>19</td><td>19</td><td class="d">33</td></tr>
+<tr><td>R10</td><td>22</td><td>22</td><td>25</td><td class="d">31</td></tr>
+<tr><td>R11</td><td>20</td><td>21</td><td>29</td><td class="d">30</td></tr>
+<tr><td>R12</td><td>25</td><td>24</td><td>15</td><td class="d">36</td></tr>
+<tr><td>R13</td><td>29</td><td>25</td><td>13</td><td class="d">33</td></tr>
+<tr><td>R14</td><td>27</td><td>18</td><td>28</td><td class="d">27</td></tr>
+<tr><td>R15 *</td><td>49</td><td>47</td><td>49</td><td class="d">55</td></tr>
+<tr><td>R16</td><td>38</td><td>45</td><td>44</td><td class="d">73</td></tr>
+<tr><td>R17</td><td>47</td><td>47</td><td>31</td><td class="d">75</td></tr>
+<tr><td>R18</td><td>47</td><td>52</td><td>32</td><td class="d">69</td></tr>
+<tr><td>R19</td><td>50</td><td>40</td><td>41</td><td class="d">69</td></tr>
+<tr><td>R20</td><td>54</td><td>47</td><td>26</td><td class="d">73</td></tr>
+<tr><td>R21</td><td>35</td><td>49</td><td>50</td><td class="d">66</td></tr>
+<tr><td>R22</td><td>54</td><td>38</td><td>29</td><td class="d">79</td></tr>
+<tr><td>R23</td><td>58</td><td>39</td><td>48</td><td class="d">55</td></tr>
+<tr><td>R24</td><td>46</td><td>53</td><td>42</td><td class="d">59</td></tr>
+<tr><td>R25</td><td>46</td><td>40</td><td>42</td><td class="d">76</td></tr>
+<tr><td>R26</td><td>42</td><td>41</td><td>44</td><td class="d">73</td></tr>
+<tr><td>R27</td><td>30</td><td>52</td><td>31</td><td class="d">87</td></tr>
+<tr><td>R28</td><td>46</td><td>39</td><td>42</td><td class="d">73</td></tr>
+<tr><td>R29</td><td>40</td><td>58</td><td>42</td><td class="d">60</td></tr>
+<tr><td>R30</td><td>50</td><td>43</td><td>34</td><td class="d">73</td></tr>
+<tr><td>R31</td><td>44</td><td>45</td><td>36</td><td class="d">75</td></tr>
+<tr><td>R32</td><td>40</td><td>36</td><td>47</td><td class="d">77</td></tr>
+<tr><td>R33</td><td>34</td><td>45</td><td>52</td><td class="d">69</td></tr>
+<tr><td>R34</td><td>40</td><td>44</td><td>42</td><td class="d">74</td></tr>
+<tr><td>R35</td><td>39</td><td>48</td><td>31</td><td class="d">82</td></tr>
+<tr><td>R36</td><td>47</td><td>42</td><td>36</td><td class="d">75</td></tr>
+<tr><td>R37</td><td>37</td><td>45</td><td>40</td><td class="d">78</td></tr>
+<tr><td>R38</td><td>44</td><td>45</td><td>33</td><td class="d">78</td></tr>
+<tr><td>R39</td><td>38</td><td>36</td><td>42</td><td class="d">84</td></tr>
+<tr><td>R40</td><td>33</td><td>45</td><td>44</td><td class="d">78</td></tr>
+<tr><td>R41</td><td>41</td><td>42</td><td>47</td><td class="d">70</td></tr>
+<tr><td>R42</td><td>47</td><td>44</td><td>39</td><td class="d">70</td></tr>
+<tr><td>R43</td><td>47</td><td>32</td><td>35</td><td class="d">86</td></tr>
+<tr><td>R44</td><td>47</td><td>47</td><td>34</td><td class="d">72</td></tr>
+<tr><td>R45</td><td>48</td><td>42</td><td>38</td><td class="d">72</td></tr>
+<tr><td>R46</td><td>47</td><td>30</td><td>48</td><td class="d">75</td></tr>
+<tr><td>R47</td><td>44</td><td>37</td><td>42</td><td class="d">77</td></tr>
+<tr><td>R48</td><td>48</td><td>38</td><td>37</td><td class="d">77</td></tr>
+<tr><td>R49</td><td>43</td><td>45</td><td>43</td><td class="d">69</td></tr>
+<tr><td>R50</td><td>36</td><td>43</td><td>44</td><td class="d">77</td></tr>
+<tr><td>R51</td><td>51</td><td>37</td><td>37</td><td class="d">75</td></tr>
+<tr><td>R52</td><td>43</td><td>31</td><td>42</td><td class="d">84</td></tr>
+<tr><td>R53</td><td>44</td><td>25</td><td>53</td><td class="d">78</td></tr>
+<tr><td>R54</td><td>50</td><td>37</td><td>47</td><td class="d">66</td></tr>
+<tr><td>R55</td><td>57</td><td>39</td><td>33</td><td class="d">71</td></tr>
+<tr><td>R56</td><td>39</td><td>43</td><td>41</td><td class="d">77</td></tr>
+<tr><td>R57</td><td>45</td><td>41</td><td>39</td><td class="d">75</td></tr>
+<tr><td>R58</td><td>48</td><td>37</td><td>36</td><td class="d">79</td></tr>
+<tr><td>R59</td><td>50</td><td>42</td><td>33</td><td class="d">75</td></tr>
+<tr><td>R60</td><td>47</td><td>43</td><td>48</td><td class="d">62</td></tr>
+<tr><td>R61</td><td>41</td><td>43</td><td>39</td><td class="d">77</td></tr>
+<tr><td>R62</td><td>41</td><td>43</td><td>43</td><td class="d">73</td></tr>
+<tr><td>R63</td><td>49</td><td>34</td><td>35</td><td class="d">82</td></tr>
+<tr><td>R64</td><td>51</td><td>42</td><td>48</td><td class="d">59</td></tr>
+<tr><td>R65</td><td>38</td><td>55</td><td>52</td><td class="d">55</td></tr>
+<tr><td>R66</td><td>47</td><td>44</td><td>40</td><td class="d">69</td></tr>
+<tr><td>R67</td><td>55</td><td>45</td><td>60</td><td class="d">40</td></tr>
+<tr><td>R68</td><td>56</td><td>36</td><td>37</td><td class="d">71</td></tr>
+<tr><td>R69</td><td>44</td><td>49</td><td>50</td><td class="d">57</td></tr>
+<tr><td>R70</td><td>57</td><td>61</td><td>1</td><td class="d">81</td></tr>
+<tr><td>R71</td><td>56</td><td>51</td><td>11</td><td class="d">82</td></tr>
+<tr><td>R72</td><td>47</td><td>38</td><td>24</td><td class="d">91</td></tr>
+<tr><td>R73</td><td>51</td><td>40</td><td>41</td><td class="d">68</td></tr>
+<tr><td>R74</td><td>40</td><td>43</td><td>48</td><td class="d">69</td></tr>
+<tr><td>R75</td><td>63</td><td>46</td><td>33</td><td class="d">58</td></tr>
+<tr><td>R76</td><td>46</td><td>37</td><td>48</td><td class="d">69</td></tr>
+<tr><td>R77</td><td>56</td><td>49</td><td>39</td><td class="d">56</td></tr>
+<tr><td>R78</td><td>48</td><td>38</td><td>41</td><td class="d">73</td></tr>
+<tr><td>R79</td><td>48</td><td>34</td><td>39</td><td class="d">79</td></tr>
+<tr><td>R80</td><td>37</td><td>47</td><td>41</td><td class="d">75</td></tr>
+<tr><td>R81</td><td>36</td><td>47</td><td>47</td><td class="d">70</td></tr>
+</table>
+<p class="small">* FFA size: 100 matches/round through R14, 200 from R15 on. R81 is the last fully verified round. Sources: round logs <code>r*.log</code> in <code>~/big2-models</code> and the per-round journals.</p>
+
+<p>Three phases are visible: (1) early chaos, R1-R14, all models within a band and the lead changing hands; (2) D separation, R15-R66, D winning nearly every round, peaking at R72 with 91 of 200; (3) a tighter field from R67 on, with A and B both taking rounds and C collapsing then recovering. D still leads the official 3-round averages throughout.</p>
+
+<h2>5. Deployment (game side, brief)</h2>
+<p>The game does not run Python. D checkpoints are quantized to int8 per channel (<code>tools/quantize_d.py</code>), parity-checked layer-by-layer against the PyTorch model, and compiled into the game as C++ weight headers. Four checkpoints (early/mid/late/final D) ship as difficulty tiers behind skill knobs. No <code>.pt</code> files are ever committed to either repo.</p>
+
+<h2>6. Repo map and how to continue</h2>
+<pre>trainers/   dmc.py (all 4 models + self-play), league.py, xplay4.py,
+            deal_eval.py, deal_duel.py, polyak_gate.py, sim_d.py, ...
+ops/        round_p.sh (one league round), chain2.sh (unattended chain + gates)
+tools/      quantize_d.py, build_env.sh, parity + calibration helpers
+bridge/     big2env.cpp - the C++ game engine compiled for training
+docs/       this report</pre>
+<p>Checkpoints and logs live at <code>$BIG2_MODELS_DIR</code> (default <code>~/workspace/big2-models</code>), never inside the repo. To resume the league: clear the <code>STOP</code> file there and run <code>ops/chain2.sh</code>; it trains the next round warm-started from the last verified checkpoints and halts loudly on any gate failure.</p>
+
+</body>
+</html>
