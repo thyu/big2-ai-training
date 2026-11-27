@@ -4,7 +4,7 @@
 # fp32: embeddings, biases, LayerNorms, rank tables, all softmax/pooling.
 # Aux/V heads are deleted at export (training-only).
 # Usage: ../.venv/bin/python quantize_d.py --pt $BIG2_MODELS_DIR/d_r60.pt
-#          --cal $BIG2_MODELS_DIR/d_cal.npz --out ../src/weights_d_q.hpp [--ncal 2000]
+#          --cal $BIG2_MODELS_DIR/d_cal.npz --out $BIG2_MODELS_DIR/weights_d_q.hpp [--ncal 2000]
 import argparse
 
 import numpy as np
@@ -193,7 +193,7 @@ def main():
                 f.write("};\n")
         import json as _json, os as _os
         _mdir = _os.environ.get("BIG2_MODELS_DIR") or _os.path.normpath(_os.path.join(
-            _os.path.dirname(_os.path.abspath(__file__)), "..", "..", "..", "..", "big2-models"))
+            _os.path.dirname(_os.path.abspath(__file__)), "..", "..", "big2-models"))
         with open(_os.path.join(_mdir, "clusters.json")) as _cf:
             _cd = _json.load(_cf)
         for _nm, _arr in [("MEAN", _cd["scaler_mean"]), ("SCALE", _cd["scaler_scale"])]:

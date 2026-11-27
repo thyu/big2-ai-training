@@ -25,7 +25,17 @@ uv pip install --python .venv/bin/python pybind11 "numpy<2" torch \
 BIG2_GAME_DIR=~/workspace/code/big2 ./tools/build_env.sh
 ```
 `BIG2_GAME_DIR` defaults to `~/workspace/code/big2` (sibling checkout).
-`BIG2_MODELS_DIR` defaults to `~/workspace/big2-models`.
+`BIG2_MODELS_DIR` defaults to `~/workspace/big2-models` (durable
+checkpoints live outside every repo; set it to override).
+`./tools/build_env.sh` compiles `bridge/big2env.cpp` against the game
+repo's engine headers into `trainers/big2env*.so` (rebuilt, never committed).
+
+## Tools
+- `tools/quantize_d.py` — PTQ export: fp32 `.pt` + calibration dump ->
+  int8 header for the game binary (`--out $BIG2_MODELS_DIR/weights_d_q.hpp`).
+- `ops/round_p.sh` — one league round (all four models, gated promotion,
+  cross-play evals). `ops/chain2.sh` — guarded supervisor loop.
+- `trainers/` scripts are single-purpose (collect/train/eval per round).
 
 ## Typical loop
 ```sh
@@ -35,6 +45,17 @@ BIG2_GAME_DIR=~/workspace/code/big2 ./tools/build_env.sh
 # full league round (all four models) + cross-play eval:
 ./ops/round_p.sh 1 prep
 ```
+
+## Promoting to the game
+When a round checkpoint beats the bar, generate headers and hand them to
+the game repo (which compiles them into the shipped binary):
+```sh
+./.venv/bin/python trainers/quantize_d.py --pt $BIG2_MODELS_DIR/<ckpt>.pt \
+  --cal $BIG2_MODELS_DIR/<cal>.npz --out $BIG2_MODELS_DIR/weights_d_q.hpp [--ncal N]
+# then: copy weights_d_q.hpp into the game repo (see its docs) and rebuild
+```
+The `.pt` checkpoints themselves never enter git (too large, rebuildable);
+only the generated int8 headers ship with the game.
 
 ## Model lineage (frozen)
 - A (92K MLP) / B (177K transformer) — baselines.
