@@ -1,5 +1,5 @@
 # Cross-play between two checkpoints of the SAME arch (a-vs-a or b-vs-b).
-# Usage: ../.venv-m3/bin/python xplay_same.py --arch a --a <x.pt> --b <y.pt> --matches 200
+# Usage: ../.venv/bin/python xplay_same.py --arch a --a <x.pt> --b <y.pt> --matches 200
 import argparse
 import time
 

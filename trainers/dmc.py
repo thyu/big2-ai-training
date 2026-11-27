@@ -1,7 +1,7 @@
 # M3 DMC trainer (DouZero-style Deep Monte-Carlo) for Big2.
 # Single-process smoke: collect K games -> train -> eval. Scale to
 # multiprocess actors next. Uses python/big2env (C++ engine).
-#   .venv-m3/bin/python python/dmc.py --games 200 --epochs 5
+#   .venv/bin/python python/dmc.py --games 200 --epochs 5
 import argparse
 import math as _math
 import random

@@ -1,6 +1,6 @@
 // M3 python bridge: exposes poker_engine to the DMC trainer.
 // Build (from big2_cpp/):
-//   .venv-m3/bin/python -m pybind11 --includes  (for flags)
+//   .venv/bin/python -m pybind11 --includes  (for flags)
 //   c++ -O2 -shared -std=c++17 -fPIC <flags> -Iinclude -Isrc \
 //     src/poker_engine.cpp src/nn_value.cpp python/big2env.cpp \
 //     -o python/big2env<EXT_SUFFIX>

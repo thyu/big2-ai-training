@@ -1,5 +1,5 @@
 # Behavioral clustering collection: mixed-field matches, per-seat stats.
-# Usage: ../.venv-m3/bin/python cluster_collect.py --matches 4000 --out /tmp/cluster_runs.jsonl
+# Usage: ../.venv/bin/python cluster_collect.py --matches 4000 --out /tmp/cluster_runs.jsonl
 # Seats sampled per match from {rule0,rule1,rule2,policyA,policyB}.
 # Row per seat per match: passes, plays, leads, five_leads, pairs, triples,
 #   singles, twos_spent, cards_shed, won. Tourney fixed at zeros (isolate style).

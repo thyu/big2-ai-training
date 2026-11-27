@@ -3,8 +3,8 @@
 # (card qkv/out/ff, hist in_proj/out_proj/linear1/2, tag_proj, meta_tower, q_head).
 # fp32: embeddings, biases, LayerNorms, rank tables, all softmax/pooling.
 # Aux/V heads are deleted at export (training-only).
-# Usage: ../.venv-m3/bin/python quantize_d.py --pt ../../models/d_r60.pt
-#          --cal ../../models/d_cal.npz --out ../src/weights_d_q.hpp [--ncal 2000]
+# Usage: ../.venv/bin/python quantize_d.py --pt $BIG2_MODELS_DIR/d_r60.pt
+#          --cal $BIG2_MODELS_DIR/d_cal.npz --out ../src/weights_d_q.hpp [--ncal 2000]
 import argparse
 
 import numpy as np

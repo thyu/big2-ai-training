@@ -1,6 +1,6 @@
 # Duel gate: new champion vs incumbent, greedy 1v1 deals, alternating seats.
 # Exit 0 (keep) iff new wins >= 40/100. False-revert ~2.5% at true parity.
-# Usage: ../.venv-m3/bin/python deal_duel.py --arch d --new <pt> --old <pt> --deals 100
+# Usage: ../.venv/bin/python deal_duel.py --arch d --new <pt> --old <pt> --deals 100
 import argparse
 import sys
 

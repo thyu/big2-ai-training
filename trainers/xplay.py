@@ -1,5 +1,5 @@
 # Cross-play: model A seats vs model B seats, alternating sides per match.
-# Usage: ../.venv-m3/bin/python xplay.py --a <a.pt> --b <b.pt> --matches 1000
+# Usage: ../.venv/bin/python xplay.py --a <a.pt> --b <b.pt> --matches 1000
 # Reports match wins per side + behavior (passes/fives).
 import argparse
 import time

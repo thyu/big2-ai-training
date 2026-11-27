@@ -1,5 +1,5 @@
 # Behavioral clustering: JSONL rows -> k-means sweep + hierarchy + export.
-# Usage: ../.venv-m3/bin/python cluster.py --in /tmp/cluster_runs.jsonl --out /tmp/clusters
+# Usage: ../.venv/bin/python cluster.py --in /tmp/cluster_runs.jsonl --out /tmp/clusters
 # Writes: <out>.json (centroids/scales/names), <out>_profiles.txt, PNGs if matplotlib.
 import argparse
 import json

@@ -1,6 +1,6 @@
 # League deal-eval: 4-way single deals, rotating seats, greedy.
 # Replaces rule-AI deal-eval as the tactics metric (rules stay a smoke test).
-# Usage: ../.venv-m3/bin/python deal_eval.py --a <a.pt> --b .. --c .. --d .. --deals 200
+# Usage: ../.venv/bin/python deal_eval.py --a <a.pt> --b .. --c .. --d .. --deals 200
 import argparse
 import itertools
 import time

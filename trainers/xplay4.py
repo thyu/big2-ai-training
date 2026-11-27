@@ -1,5 +1,5 @@
 # 4-way FFA cross-play: models A/B/C/D, one seat each, rotating seats.
-# Usage: ../.venv-m3/bin/python xplay4.py --a <a.pt> --b <b.pt> --c <c.pt> --d <d.pt> --matches 100
+# Usage: ../.venv/bin/python xplay4.py --a <a.pt> --b <b.pt> --c <c.pt> --d <d.pt> --matches 100
 import argparse
 import itertools
 import time
