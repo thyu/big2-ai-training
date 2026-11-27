@@ -1,4 +1,4 @@
-# big2-training — self-play training for the Big Two AI
+# big2-ai-training — self-play training for the Big Two AI
 
 Trains the Big Two playing policy (Models A/B/C/D) via Deep Monte-Carlo
 self-play. This repo contains ONLY the training loop. The shipped game lives
