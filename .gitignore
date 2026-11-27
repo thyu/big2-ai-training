@@ -1,0 +1,20 @@
+# build artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.so
+*.os
+*.o
+.venv/
+# training outputs: checkpoints, logs, dumps (large, rebuildable)
+# durable home is ~/workspace/big2-models (outside the repo)
+models/
+*.pt
+*.pt.json
+*.npz
+*.jsonl
+*.bin
+*.log
+# local notes
+.vscode/
+.DS_Store
