@@ -1,71 +1,90 @@
-# big2-ai-training — self-play training for the Big Two AI
+# big2-ai-training — self-play league for the Big Two AI
 
-Trains the Big Two playing policy (Models A/B/C/D) via Deep Monte-Carlo
-self-play. This repo contains ONLY the training loop. The shipped game lives
-in the separate `king-of-big-2` repo; the contract between them is the
-quantized int8 weight headers (`weights_d{0..3}_q.hpp`), produced here and
-compiled into the game binary there.
+Four neural networks (A, B, C, D) learn Big Two — the 4-player climbing card
+game — by playing millions of matches against each other. No human data.
+The strongest network, D, is the AI that ships in the game.
 
-## Layout
-- `trainers/` — DMC loop (`dmc.py`, `league.py`), model defs, collectors,
-  cross-play evals (`xplay*.py`, `deal_eval.py`, `deal_duel.py`), training
-  utils (`polyak_gate.py`, `sim_d.py`, calibration dumps).
-- `bridge/` — `big2env.cpp`: pybind11 bridge compiling the game repo's
-  engine (rules + legal-gen) with no game dependencies.
-- `ops/` — league runner (`round_p.sh`), supervisor (`chain2.sh`),
-  FFA table printer (`avg_table.py`). All write under `$BIG2_MODELS_DIR`.
-- `models/` — local durable checkpoints (gitignored; default location is
-  `~/workspace/big2-models`, shared for continuity).
+**Status:** league paused at R120 (chain halted cleanly; resume by clearing
+the STOP file). D unbeaten throughout. Last verified FFA: R120 —
+A=24 B=47 C=54 **D=75** (wins of 200).
 
-## Setup
+## The models
+
+| Model | Params | Idea in one line |
+|---|---|---|
+| A (QNet) | 114,514 | Card embeddings + MLP + LSTM memory. The baseline. |
+| B (ModelB) | 177,122 | Small transformer (d=64). Beat A head-to-head, earned bigger budgets. |
+| C (ModelC) | 886,402 | B grown up (d=128) + opponent typing. Ablation for D, trains every round. |
+| **D (ModelD)** | **908,866** | **C + rank-bias tables + seat-aware history + 2 training-only aux heads. Ships in game.** |
+
+All four share one contract: a 226-number view of the table in, one score
+per legal move out (passing is scored as an explicit candidate).
+
+![shared input/output](docs/arch_io.png)
+![Model A](docs/arch_a.png)
+![Model B](docs/arch_b.png)
+![Model C](docs/arch_c.png)
+![Model D](docs/arch_d.png)
+
+Full architecture write-up with the verified per-round history:
+[`docs/index.html`](docs/index.html).
+
+## Repo map
+
+| Dir | What lives here |
+|---|---|
+| `trainers/` | Models + self-play (`dmc.py`, `league.py`), evals (`xplay*.py`, `deal_eval.py`, `deal_duel.py`), gates (`polyak_gate.py`), calibration/parity dumps |
+| `bridge/` | `big2env.cpp`: game rules compiled for Python (no game dependencies) |
+| `ops/` | One round (`round_p.sh`), unattended chain (`chain2.sh`), FFA table printer |
+| `tools/` | `quantize_d.py` (int8 export), `build_env.sh` (venv + bridge build) |
+| `docs/` | This report + architecture diagrams |
+| `models/` | Local pinned checkpoints only (gitignored). Durable home is `$BIG2_MODELS_DIR` (`~/workspace/big2-models`) — checkpoints never enter git |
+
+## Run it
+
 ```sh
+# one-time setup
 uv venv .venv
 uv pip install --python .venv/bin/python pybind11 "numpy<2" torch \
   --index-url https://download.pytorch.org/whl/cu124
 BIG2_GAME_DIR=~/workspace/code/big2 ./tools/build_env.sh
-```
-`BIG2_GAME_DIR` defaults to `~/workspace/code/big2` (sibling checkout).
-`BIG2_MODELS_DIR` defaults to `~/workspace/big2-models` (durable
-checkpoints live outside every repo; set it to override).
-`./tools/build_env.sh` compiles `bridge/big2env.cpp` against the game
-repo's engine headers into `trainers/big2env*.so` (rebuilt, never committed).
 
-## Tools
-- `tools/quantize_d.py` — PTQ export: fp32 `.pt` + calibration dump ->
-  int8 header for the game binary (`--out $BIG2_MODELS_DIR/weights_d_q.hpp`).
-- `ops/round_p.sh` — one league round (all four models, gated promotion,
-  cross-play evals). `ops/chain2.sh` — guarded supervisor loop.
-- `trainers/` scripts are single-purpose (collect/train/eval per round).
+# smoke test: 20 matches, model A from scratch
+./.venv/bin/python trainers/dmc.py --model a --match 1 --games 20 \
+  --out /tmp/a_smoke.pt
 
-## Typical loop
-```sh
-# single round, 300 matches, model D from scratch:
-./.venv/bin/python trainers/league.py --model d --match 1 --games 300 --rounds 1 \
-  --warm-state "" --out $BIG2_MODELS_DIR/d_test.pt
-# full league round (all four models) + cross-play eval:
-./ops/round_p.sh 1 prep
+# one full league round (all 4 models, warm-started, gated, evaluated)
+./ops/round_p.sh 121 r120
+
+# unattended league (advances only on verified rounds, halts loudly on failure)
+./ops/chain2.sh
 ```
 
-## Promoting to the game
-When a round checkpoint beats the bar, generate headers and hand them to
-the game repo (which compiles them into the shipped binary):
-```sh
-./.venv/bin/python trainers/quantize_d.py --pt $BIG2_MODELS_DIR/<ckpt>.pt \
-  --cal $BIG2_MODELS_DIR/<cal>.npz --out $BIG2_MODELS_DIR/weights_d_q.hpp [--ncal N]
-# then: copy weights_d_q.hpp into the game repo (see its docs) and rebuild
-```
-The `.pt` checkpoints themselves never enter git (too large, rebuildable);
-only the generated int8 headers ship with the game.
+## How one round works
 
-## Model lineage (frozen)
-- A (92K MLP) / B (177K transformer) — baselines.
-- C (~880K transformer + opponent typing) — spec only, never built.
-- D (~904K = C + residual stream + rank bias + seat-aware tags + 2 aux heads)
-  — the shipped architecture. See game repo journals 115-116 for the design.
-- Round checkpoints (`d_rN.pt`) live under `$BIG2_MODELS_DIR`; the four
-  deployed tiers are warm-started per the game repo's promotion notes.
+1. **Train.** Each model plays 300 self-play matches (5 epochs). LR and
+   exploration decay every round: LR = base × 0.9^(N−1) (1e-3 A, 3e-4 rest),
+   eps = max(0.05, 0.15 × 0.95^(N−1)). Collection seed = round × 7919 + 13.
+2. **Stability gate.** New weights blend with old (Polyak) and must beat
+   their own previous version on fixed deals — else revert.
+3. **Duel gate.** New vs old head-to-head; loser reverts.
+4. **Cross-play.** Free-for-all, each seat a different model (200 matches),
+   plus a league-deals table on fixed deals. Official score: 3-round FFA average.
+5. **Promote or revert.** Any gate failure halts the chain loudly; nothing
+   advances on an unverified round.
 
-## Full history
-File history before the repo split lives in `king-of-big-2` git history
-(design docs, journals, early trainers). This repo starts fresh at the
-D-era training loop.
+## Shipping to the game
+
+The game never runs Python. Per tier: collect calibration states
+(`trainers/dump_d_cal.py`), quantize (`tools/quantize_d.py --prefix D0..D3`),
+parity-check the C++ forward against PyTorch
+(`trainers/dump_parity.py` + game-side `parity_d`, gate: maxabs < 0.05),
+then compile the headers into the game binary. Current tiers:
+D0=d_r65 weak, D1=d_r75 normal, D2=d_r85 strong, D3=d_r95 strongest
+(duel-verified ordering).
+
+## Results
+
+Through R120: D took the league lead at R15 and was never caught —
+full trajectory in [`docs/index.html`](docs/index.html).
+Latest: R118 A35 B44 C36 **D85**, R119 A47 B45 C44 **D64**, R120 A24 B47 C54 **D75**.
