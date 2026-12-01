@@ -45,6 +45,22 @@ class RunLogger:
 
 NS, NA = 182, 57
 
+# Combo bonus: small per-move reward for multi-card plays (pair/triple/five).
+# Singles dominate because the win term only credits the winner's shed count;
+# this pays for the act of building combos instead. Kept << 1.0 (win term)
+# so match-winning stays the primary objective. Indexed by combo type:
+# 0=single, 1=pair, 2=triple, 3=bomb(four), 4=five-card.
+COMBO_BONUS = {0: 0.0, 1: 0.02, 2: 0.03, 3: 0.05, 4: 0.05}
+
+
+def combo_bonus(act):
+    """Bonus for the move's combo type. act: 57-dim action features (np or torch)."""
+    try:
+        t = int(round(float(act[53]) * 4.0))
+    except (IndexError, TypeError, ValueError):
+        return 0.0
+    return COMBO_BONUS.get(t, 0.0)
+
 
 def action_feats(combo):
     a = np.zeros(NA, dtype=np.float32)
@@ -505,7 +521,7 @@ def play_match(model, device, eps, rule_seats=(), target=100, stat=None):
             mterm = 1.0 if seat == mw else -1.0 / 3.0
             gain = pts if seat == w else 0.0
             mo = 0.0 if seat == w else pts / 3.0
-            g = mterm + 0.1 * (gain - mo) / 39.0
+            g = mterm + 0.1 * (gain - mo) / 39.0 + combo_bonus(acts[ai])
             buf_s.append(st)
             buf_a.append(acts[ai])
             buf_h.append(h)
@@ -664,7 +680,7 @@ def play_match_B(model, device, eps, rule_seats=(), target=100, stat=None):
             gain = pts if seat == w else 0.0
             mo = 0.0 if seat == w else pts / 3.0
             out.append((seat, meta, hid, hm, act, am, th, thm,
-                        (gain - mo) / 39.0 + mterm * 1.0))
+                        (gain - mo) / 39.0 + mterm * 1.0 + combo_bonus(act)))
     # NOTE: match term weighted 1.0 here; round tiebreak folded via caller scale.
     return out, mw, tourney, rnd
 
@@ -1404,7 +1420,7 @@ def play_match_CD(model, arch, device, eps, rule_seats=(), target=100, stat=None
             gain = pts if seat == w else 0.0
             mo = 0.0 if seat == w else pts / 3.0
             out.append((seat, meta, hid, hm, act, am, rh, rm, th, thm, tg,
-                        (gain - mo) / 39.0 + mterm * 1.0, left, mw))
+                        (gain - mo) / 39.0 + mterm * 1.0 + combo_bonus(act), left, mw))
     return out, mw, tourney, rnd
 
 

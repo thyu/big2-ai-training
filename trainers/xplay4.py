@@ -38,7 +38,7 @@ def play_4(models, archs, perm, device, target=100):
     prev = [[0] * 5 for _ in range(4)]
     prev_winner = None
     rnd = 0
-    st = {m: {"passes": 0, "fives": 0} for m in range(4)}
+    st = {m: {"passes": 0, "pairs": 0, "triples": 0, "fives": 0} for m in range(4)}
     while max(tourney) < target and rnd < 40:
         rnd += 1
         hands = [sorted(h) for h in big2env.deal4()]
@@ -89,7 +89,12 @@ def play_4(models, archs, perm, device, target=100):
                     mv = None if ai == len(L) else L[ai]
             if mv is not None:
                 upd_tstats(ts, turn, mv, lead, False)
-                if len(mv["cards"]) == 5:
+                n = len(mv["cards"])
+                if n == 2:
+                    st[mi]["pairs"] += 1
+                elif n == 3:
+                    st[mi]["triples"] += 1
+                elif n == 5:
                     st[mi]["fives"] += 1
                 if new_trick:
                     tlead, tpass, new_trick = turn, set(), False
@@ -151,7 +156,7 @@ def main():
         m.eval()
     archs = ["a", "b", "c", "d"]
     wins = [0, 0, 0, 0]
-    stT = {m: {"passes": 0, "fives": 0} for m in range(4)}
+    stT = {m: {"passes": 0, "pairs": 0, "triples": 0, "fives": 0} for m in range(4)}
     deals = 0
     t0 = time.time()
     for i in range(a.matches):
@@ -162,6 +167,8 @@ def main():
         wins[w] += 1
         for m in range(4):
             stT[m]["passes"] += st[m]["passes"]
+            stT[m]["pairs"] += st[m]["pairs"]
+            stT[m]["triples"] += st[m]["triples"]
             stT[m]["fives"] += st[m]["fives"]
         if (i + 1) % 20 == 0:
             print(f"[{i + 1}/{a.matches}] " +
@@ -172,6 +179,8 @@ def main():
           f" deals={deals}")
     for m, n in enumerate(names):
         print(f"  {n}: passes/match {stT[m]['passes'] / a.matches:.1f}, "
+              f"pairs/match {stT[m]['pairs'] / a.matches:.1f}, "
+              f"triples/match {stT[m]['triples'] / a.matches:.1f}, "
               f"fives/match {stT[m]['fives'] / a.matches:.1f}")
 
 
