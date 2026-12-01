@@ -27,12 +27,14 @@ def main():
     ap.add_argument("--warm", required=True)
     ap.add_argument("--dir", default=None)
     ap.add_argument("--blend", type=float, default=0.8)
+    ap.add_argument("--models", default="a,b,c,d",
+                        help="comma-separated subset to gate (D-only era: d)")
     a = ap.parse_args()
     if not a.dir:
         import os as _os
         a.dir = _os.environ.get("BIG2_MODELS_DIR") or _os.path.normpath(_os.path.join(
             _os.path.dirname(_os.path.abspath(__file__)), "..", "..", "big2-models"))
-    for m in ["a", "b", "c", "d"]:
+    for m in [m.strip() for m in a.models.split(",") if m.strip()]:
         newp = os.path.join(a.dir, f"{m}_r{a.n}.pt")
         oldp = os.path.join(a.dir, f"{m}_{a.warm}.pt")
         if not os.path.exists(newp):

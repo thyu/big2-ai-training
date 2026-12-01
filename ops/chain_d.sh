@@ -7,7 +7,7 @@ OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$MODELS"
 cd "$MODELS"
 log() { echo "[$(date -u +%H:%M)] $*"; }
-N=121; PREV=r120
+N=122; PREV=r121
 while [ ! -f STOP ]; do
   log "launching D-round R$N (warm=$PREV)"
   "$OPS_DIR/round_d.sh" $N > r$N.log 2>&1

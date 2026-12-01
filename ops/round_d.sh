@@ -22,11 +22,11 @@ $PY league.py --model d --match 1 --games 1000 --target 25 --epochs 5 --batch 51
 # Phase B: long-format alignment (smaller LR), warm-started from phase A.
 $PY league.py --model d --match 1 --games 100 --target 100 --epochs 5 --batch 512 \
   --lr 5e-5 --eps $EPS --warm-state "$MODELS/d_r$N.tmp.pt" --out "$MODELS/d_r$N.pt" \
-  > "$MODELS/r$N-dB.log" 2>&1 || { echo "FATAL: phase B failed"; exit 1; }
+  > "$MODELS/r$N-d.log" 2>&1 || { echo "FATAL: phase B failed"; exit 1; }
 [ -f "$MODELS/d_r$N.pt" ] || { echo "FATAL: phase B produced no checkpoint"; exit 1; }
 rm -f "$MODELS/d_r$N.tmp.pt"
 echo "=== R$N TRAIN DONE (1000x25 + 100x100) ==="
-$PY polyak_gate.py --n $N --warm $W --dir "$MODELS" 2>&1 || { echo "FATAL: polyak_gate failed"; exit 1; }
+$PY polyak_gate.py --n $N --warm $W --dir "$MODELS" --models d 2>&1 || { echo "FATAL: polyak_gate failed"; exit 1; }
 if ! $PY deal_duel.py --arch d --new "$MODELS/d_r$N.pt" --old "$MODELS/d_$W.pt" --deals 100 2>&1; then
   echo "DUEL-GATE: d reverted to $W"
   cp "$MODELS/d_$W.pt" "$MODELS/d_r$N.pt"
