@@ -48,18 +48,64 @@ NS, NA = 182, 57
 # Combo bonus: small per-move reward for multi-card plays (pair/triple/five).
 # Singles dominate because the win term only credits the winner's shed count;
 # this pays for the act of building combos instead. Kept << 1.0 (win term)
-# so match-winning stays the primary objective. Indexed by combo type:
-# 0=single, 1=pair, 2=triple, 3=bomb(four), 4=five-card.
-COMBO_BONUS = {0: 0.0, 1: 0.02, 2: 0.03, 3: 0.05, 4: 0.05}
+# so match-winning stays the primary objective. Sized by card count so it
+# works on every encoding path (57-dim feats for A, PAD-padded token ids
+# for B/C/D): 1=single, 2=pair, 3=triple, 4+=bomb/five.
+COMBO_BONUS = {0: 0.0, 1: 0.0, 2: 0.02, 3: 0.03, 4: 0.05}
 
+def _move_cards(act):
+    "List of card ids in a move. Accepts 57-dim feats or PAD-padded tokens."
+    import numpy as _np
+    a = _np.asarray(act).ravel()
+    if len(a) >= 57:
+        return [int(i) for i in range(52) if a[i] > 0][:32]
+    return [int(c) for c in a if int(c) != PAD][:32]
+
+def _hand_cards(hand):
+    """List of card ids in a hand. Accepts 226-dim state (first 52) or
+    PAD-padded token ids."""
+    import numpy as _np
+    a = _np.asarray(hand).ravel()
+    if len(a) > 52:
+        return [int(i) for i in range(52) if a[i] > 0]
+    return [int(c) for c in a if int(c) != PAD]
 
 def combo_bonus(act):
-    """Bonus for the move's combo type. act: 57-dim action features (np or torch)."""
+    """Bonus for the move's combo size. Works on feats or token ids."""
     try:
-        t = int(round(float(act[53]) * 4.0))
+        n = len(_move_cards(act))
     except (IndexError, TypeError, ValueError):
         return 0.0
-    return COMBO_BONUS.get(t, 0.0)
+    return COMBO_BONUS.get(min(n, 4), 0.0)
+
+# Breakup penalty: playing a card out of a bigger holding destroys future
+# combos (single out of a pair, pair out of a triple). Small and symmetric
+# with the combo bonus; the duel/FFA gates decide if the net overcorrects.
+BREAKUP_PEN = {(1, 1): 0.02, (1, 2): 0.03, (1, 3): 0.05, (2, 1): 0.02}
+
+def breakup_penalty(hand, act):
+    """Penalty for spending a card that breaks a bigger holding.
+    hand: pre-move hand (state vector or token ids). act: the move."""
+    try:
+        h = _hand_cards(hand)
+        m = _move_cards(act)
+    except (IndexError, TypeError, ValueError):
+        return 0.0
+    if not m or not h:
+        return 0.0
+    n = len(m)
+    if n == 1:
+        r = m[0] // 4
+        k = sum(1 for c in h if c // 4 == r) - 1  # same-rank left behind
+        if k >= 3:
+            return 0.05
+        return BREAKUP_PEN.get((1, k), 0.0)
+    if n == 2 and len(m) == 2 and m[0] // 4 == m[1] // 4:
+        r = m[0] // 4
+        k = sum(1 for c in h if c // 4 == r) - 2
+        if k >= 1:
+            return BREAKUP_PEN.get((2, 1), 0.0)
+    return 0.0
 
 
 def action_feats(combo):
@@ -521,7 +567,8 @@ def play_match(model, device, eps, rule_seats=(), target=100, stat=None):
             mterm = 1.0 if seat == mw else -1.0 / 3.0
             gain = pts if seat == w else 0.0
             mo = 0.0 if seat == w else pts / 3.0
-            g = mterm + 0.1 * (gain - mo) / 39.0 + combo_bonus(acts[ai])
+            g = (mterm + 0.1 * (gain - mo) / 39.0 + combo_bonus(acts[ai])
+                 - breakup_penalty(st, acts[ai]))
             buf_s.append(st)
             buf_a.append(acts[ai])
             buf_h.append(h)
@@ -680,7 +727,8 @@ def play_match_B(model, device, eps, rule_seats=(), target=100, stat=None):
             gain = pts if seat == w else 0.0
             mo = 0.0 if seat == w else pts / 3.0
             out.append((seat, meta, hid, hm, act, am, th, thm,
-                        (gain - mo) / 39.0 + mterm * 1.0 + combo_bonus(act)))
+                        (gain - mo) / 39.0 + mterm * 1.0 + combo_bonus(act)
+                        - breakup_penalty(hid, act)))
     # NOTE: match term weighted 1.0 here; round tiebreak folded via caller scale.
     return out, mw, tourney, rnd
 
@@ -1420,7 +1468,8 @@ def play_match_CD(model, arch, device, eps, rule_seats=(), target=100, stat=None
             gain = pts if seat == w else 0.0
             mo = 0.0 if seat == w else pts / 3.0
             out.append((seat, meta, hid, hm, act, am, rh, rm, th, thm, tg,
-                        (gain - mo) / 39.0 + mterm * 1.0 + combo_bonus(act), left, mw))
+                        (gain - mo) / 39.0 + mterm * 1.0 + combo_bonus(act)
+                        - breakup_penalty(hid, act), left, mw))
     return out, mw, tourney, rnd
 
 

@@ -44,7 +44,8 @@ def play_4(models, perm, device, target=100):
     prev_winner = None
     rnd = 0
     st = {m: {"passes": 0, "singles": 0, "pairs": 0, "triples": 0,
-              "fives": 0, "dealwin": {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}}
+              "fives": 0, "pairbreaks": 0,
+              "dealwin": {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}}
           for m in range(4)}
     while max(tourney) < target and rnd < 40:
         rnd += 1
@@ -105,6 +106,10 @@ def play_4(models, perm, device, target=100):
                     st[mi]["fives"] += 1
                 if new_trick:
                     tlead, tpass, new_trick = turn, set(), False
+                if len(mv["cards"]) == 1:
+                    _r0 = mv["cards"][0] // 4
+                    if sum(1 for c in hd if c // 4 == _r0) > 1:
+                        st[mi]["pairbreaks"] += 1
                 for c in mv["cards"]:
                     played.append(c)
                     curT.append(c)
@@ -164,7 +169,8 @@ def main():
         models.append(m)
     wins = [0, 0, 0, 0]
     stT = {m: {"passes": 0, "singles": 0, "pairs": 0, "triples": 0,
-               "fives": 0, "dealwin": {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}}
+               "fives": 0, "pairbreaks": 0,
+               "dealwin": {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}}
            for m in range(4)}
     deals = 0
     t0 = time.time()
@@ -175,7 +181,7 @@ def main():
         deals += rnds
         wins[w] += 1
         for m in range(4):
-            for k in ("passes", "singles", "pairs", "triples", "fives"):
+            for k in ("passes", "singles", "pairs", "triples", "fives", "pairbreaks"):
                 stT[m][k] += st[m][k]
             for k in (1, 2, 3, 4, 5):
                 stT[m]["dealwin"][k] += st[m]["dealwin"][k]
@@ -193,6 +199,7 @@ def main():
               f"pairs/match {d['pairs'] / a.matches:.1f} "
               f"triples/match {d['triples'] / a.matches:.1f} "
               f"fives/match {d['fives'] / a.matches:.1f} "
+              f"pairbreaks/match {d['pairbreaks'] / a.matches:.1f} "
               f"passes/match {d['passes'] / a.matches:.1f} "
               f"dealwin-by-final[1/2/3/4/5+]=" +
               "/".join(str(dw[k]) for k in (1, 2, 3, 4, 5)))
