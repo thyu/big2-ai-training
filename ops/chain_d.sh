@@ -7,7 +7,13 @@ OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$MODELS"
 cd "$MODELS"
 log() { echo "[$(date -u +%H:%M)] $*"; }
-N=122; PREV=r121
+# Resume-safe: pick up after the highest VERIFIED round (chain log first,
+# checkpoint files as fallback). Unverified .pt files are re-run, never trusted.
+N=$(grep -h -o "R[0-9]* VERIFIED complete" "$MODELS"/chain_d.log 2>/dev/null | grep -o "[0-9]*" | sort -n | tail -n 1)
+if [ -z "$N" ]; then
+  N=$(ls $MODELS/d_r*.pt 2>/dev/null | grep -o 'r[0-9]*' | grep -o '[0-9]*' | sort -n | tail -n 1)
+fi
+N=${N:-121}; N=$((N+1)); PREV=r$((N-1))
 while [ ! -f STOP ]; do
   log "launching D-round R$N (warm=$PREV)"
   "$OPS_DIR/round_d.sh" $N > r$N.log 2>&1
