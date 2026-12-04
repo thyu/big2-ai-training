@@ -51,7 +51,7 @@ NS, NA = 182, 57
 # so match-winning stays the primary objective. Sized by card count so it
 # works on every encoding path (57-dim feats for A, PAD-padded token ids
 # for B/C/D): 1=single, 2=pair, 3=triple, 4+=bomb/five.
-COMBO_BONUS = {0: 0.0, 1: 0.0, 2: 0.02, 3: 0.03, 4: 0.05}
+COMBO_BONUS = {0: 0.0, 1: 0.0, 2: 0.02, 3: 0.05, 4: 0.05}
 
 def _move_cards(act):
     "List of card ids in a move. Accepts 57-dim feats or PAD-padded tokens."
