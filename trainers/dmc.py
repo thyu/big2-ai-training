@@ -83,6 +83,7 @@ def combo_bonus(act):
 # with the combo bonus; the duel/FFA gates decide if the net overcorrects.
 BREAKUP_PEN = {(1, 1): 0.02, (1, 2): 0.03, (1, 3): 0.05, (2, 1): 0.02}
 BREAKUP_CAP = 0.06  # keep well below the 1.0 win term
+FIVE_BREAK = 0.04  # flat: destroying any potential 5-card combo
 
 def _rank_scale(rank):
     """1.0x for 3s up to 2.0x for 2s: breaking high cards stings more,
@@ -100,18 +101,66 @@ def breakup_penalty(hand, act):
     if not m or not h:
         return 0.0
     n = len(m)
+    total = 0.0
     if n == 1:
         r = m[0] // 4
         k = sum(1 for c in h if c // 4 == r) - 1  # same rank left behind
-        if k <= 0:
-            return 0.0
-        base = 0.05 if k >= 3 else BREAKUP_PEN.get((1, k), 0.0)
-        return min(base * _rank_scale(r), BREAKUP_CAP)
-    if n == 2 and len(m) == 2 and m[0] // 4 == m[1] // 4:
+        if k > 0:
+            base = 0.05 if k >= 3 else BREAKUP_PEN.get((1, k), 0.0)
+            total += base * _rank_scale(r)
+        total += _breaks_five(h, m)
+    elif n == 2 and m[0] // 4 == m[1] // 4:
         r = m[0] // 4
         k = sum(1 for c in h if c // 4 == r) - 2
         if k >= 1:
-            return min(BREAKUP_PEN[(2, 1)] * _rank_scale(r), BREAKUP_CAP)
+            total += BREAKUP_PEN[(2, 1)] * _rank_scale(r)
+        total += _breaks_five(h, m)
+    return min(total, BREAKUP_CAP)
+
+def _breaks_five(h, m):
+    """0.04 if playing cards m destroys a potential 5-card combo
+    (straight / flush / full house / quads) present in pre-move hand h."""
+    import numpy as _np
+    try:
+        hand = _hand_cards(h)
+        mov = _move_cards(m)
+    except (IndexError, TypeError, ValueError):
+        return 0.0
+    if not mov or not hand:
+        return 0.0
+    ranks = [0] * 13
+    suits = [0] * 4
+    for c in hand:
+        ranks[c // 4] += 1
+        suits[c % 4] += 1
+    played_ranks = {}
+    for c in mov:
+        played_ranks[c // 4] = played_ranks.get(c // 4, 0) + 1
+    # quads involving a played card
+    for r, _ in played_ranks.items():
+        if ranks[r] >= 4:
+            return FIVE_BREAK
+    if len(mov) == 1:
+        r, s = mov[0] // 4, mov[0] % 4
+        # flush: 5+ of this suit in hand
+        if suits[s] >= 5:
+            return FIVE_BREAK
+        # straight run containing r (incl. A,2,3,4,5 wheel)
+        for lo in range(max(0, r - 4), min(r, 8) + 1):
+            if all(ranks[lo + d] > 0 for d in range(5)):
+                return FIVE_BREAK
+        if r in (11, 12, 0, 1, 2) and all(ranks[x] > 0 for x in (11, 12, 0, 1, 2)):
+            return FIVE_BREAK
+        # full house: triple of r + another pair, or pair of r + another triple
+        if ranks[r] >= 3 and any(v >= 2 for i, v in enumerate(ranks) if i != r):
+            return FIVE_BREAK
+        if ranks[r] >= 2 and any(v >= 3 for i, v in enumerate(ranks) if i != r):
+            return FIVE_BREAK
+    if len(mov) == 2 and mov[0] // 4 == mov[1] // 4:
+        # pair played out of a full-house holding: trips remain, FH dies
+        r = mov[0] // 4
+        if any(v >= 3 for i, v in enumerate(ranks) if i != r):
+            return FIVE_BREAK
     return 0.0
 
 
