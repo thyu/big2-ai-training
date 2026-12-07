@@ -82,6 +82,12 @@ def combo_bonus(act):
 # combos (single out of a pair, pair out of a triple). Small and symmetric
 # with the combo bonus; the duel/FFA gates decide if the net overcorrects.
 BREAKUP_PEN = {(1, 1): 0.02, (1, 2): 0.03, (1, 3): 0.05, (2, 1): 0.02}
+BREAKUP_CAP = 0.06  # keep well below the 1.0 win term
+
+def _rank_scale(rank):
+    """1.0x for 3s up to 2.0x for 2s: breaking high cards stings more,
+    since high pairs/triples are the combos that actually win."""
+    return 1.0 + rank / 12.0
 
 def breakup_penalty(hand, act):
     """Penalty for spending a card that breaks a bigger holding.
@@ -96,15 +102,16 @@ def breakup_penalty(hand, act):
     n = len(m)
     if n == 1:
         r = m[0] // 4
-        k = sum(1 for c in h if c // 4 == r) - 1  # same-rank left behind
-        if k >= 3:
-            return 0.05
-        return BREAKUP_PEN.get((1, k), 0.0)
+        k = sum(1 for c in h if c // 4 == r) - 1  # same rank left behind
+        if k <= 0:
+            return 0.0
+        base = 0.05 if k >= 3 else BREAKUP_PEN.get((1, k), 0.0)
+        return min(base * _rank_scale(r), BREAKUP_CAP)
     if n == 2 and len(m) == 2 and m[0] // 4 == m[1] // 4:
         r = m[0] // 4
         k = sum(1 for c in h if c // 4 == r) - 2
         if k >= 1:
-            return BREAKUP_PEN.get((2, 1), 0.0)
+            return min(BREAKUP_PEN[(2, 1)] * _rank_scale(r), BREAKUP_CAP)
     return 0.0
 
 

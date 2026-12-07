@@ -16,12 +16,12 @@ echo "=== ROUND $N (warm=$W) MODELS=$MODELS START ==="
 EPS=0.05
 # Phase A: short-format volume (fresh-era LR).
 $PY league.py --model d --match 1 --games 1000 --target 25 --epochs 5 --batch 512 \
-  --lr 1e-4 --eps $EPS --warm-state "$MODELS/d_$W.pt" --out "$MODELS/d_r$N.tmp.pt" \
+  --lr 5e-5 --eps $EPS --warm-state "$MODELS/d_$W.pt" --out "$MODELS/d_r$N.tmp.pt" \
   > "$MODELS/r$N-dA.log" 2>&1 || { echo "FATAL: phase A failed"; exit 1; }
 [ -f "$MODELS/d_r$N.tmp.pt" ] || { echo "FATAL: phase A produced no checkpoint"; exit 1; }
 # Phase B: long-format alignment (smaller LR), warm-started from phase A.
 $PY league.py --model d --match 1 --games 100 --target 100 --epochs 5 --batch 512 \
-  --lr 5e-5 --eps $EPS --warm-state "$MODELS/d_r$N.tmp.pt" --out "$MODELS/d_r$N.pt" \
+  --lr 2.5e-5 --eps $EPS --warm-state "$MODELS/d_r$N.tmp.pt" --out "$MODELS/d_r$N.pt" \
   > "$MODELS/r$N-d.log" 2>&1 || { echo "FATAL: phase B failed"; exit 1; }
 [ -f "$MODELS/d_r$N.pt" ] || { echo "FATAL: phase B produced no checkpoint"; exit 1; }
 rm -f "$MODELS/d_r$N.tmp.pt"
