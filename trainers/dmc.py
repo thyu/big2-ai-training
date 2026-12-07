@@ -81,9 +81,9 @@ def combo_bonus(act):
 # Breakup penalty: playing a card out of a bigger holding destroys future
 # combos (single out of a pair, pair out of a triple). Small and symmetric
 # with the combo bonus; the duel/FFA gates decide if the net overcorrects.
-BREAKUP_PEN = {(1, 1): 0.02, (1, 2): 0.03, (1, 3): 0.05, (2, 1): 0.02}
-BREAKUP_CAP = 0.06  # keep well below the 1.0 win term
-FIVE_BREAK = 0.04  # flat: destroying any potential 5-card combo
+BREAKUP_PEN = {(1, 1): 0.03, (1, 2): 0.045, (1, 3): 0.06, (2, 1): 0.03}
+BREAKUP_CAP = 0.09  # keep well below the 1.0 win term
+FIVE_BREAK = 0.06  # flat: destroying any potential 5-card combo
 
 def _rank_scale(rank):
     """1.0x for 3s up to 2.0x for 2s: breaking high cards stings more,
