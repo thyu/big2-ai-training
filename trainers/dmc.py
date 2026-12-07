@@ -82,8 +82,14 @@ def combo_bonus(act):
 # combos (single out of a pair, pair out of a triple). Small and symmetric
 # with the combo bonus; the duel/FFA gates decide if the net overcorrects.
 BREAKUP_PEN = {(1, 1): 0.03, (1, 2): 0.045, (1, 3): 0.06, (2, 1): 0.03}
-BREAKUP_CAP = 0.09  # keep well below the 1.0 win term
-FIVE_BREAK = 0.06  # flat: destroying any potential 5-card combo
+# Five-break matched to the win term on purpose (see below): destroying a
+# potential straight/flush/full house/quads costs as much as losing the
+# match. Gentle values (0.04-0.06) never moved fives/match, so the choice is
+# binary now: either the net learns to stop breaking fives, or every round
+# fails the gates and training stalls (safe: reverts keep old weights).
+# If the league freezes for >5 straight rounds, dial this back to ~0.2.
+BREAKUP_CAP = 1.0
+FIVE_BREAK = 1.0  # flat: destroying any potential 5-card combo
 
 def _rank_scale(rank):
     """1.0x for 3s up to 2.0x for 2s: breaking high cards stings more,
